@@ -468,9 +468,13 @@ function renderScrub() {
     ctx.font = '11px system-ui';
     ctx.fillText('violation', Math.min(w - 60, x(S.violationT) + 5), 10);
   }
-  ctx.fillStyle = '#7d8da1';
+  // Legend: the label in grey, the swatch in the colour it stands for.
   ctx.font = '10px system-ui';
-  ctx.fillText('faults ▮   elections ▮', 6, 44);
+  let lx = 6;
+  for (const [label, col] of [['faults ', '#ff8f5c'], ['   elections ', '#ffcc4d']]) {
+    ctx.fillStyle = '#7d8da1'; ctx.fillText(label, lx, 44); lx += ctx.measureText(label).width;
+    ctx.fillStyle = col; ctx.fillText('▮', lx, 44); lx += ctx.measureText('▮').width;
+  }
   const px = x(S.t);
   ctx.fillStyle = '#5cc8ff';
   ctx.fillRect(px - 1, 4, 2, 36);
