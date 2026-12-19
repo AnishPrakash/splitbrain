@@ -2,6 +2,11 @@
 
 **A Raft lab that hunts its own bugs.**
 
+<p align="center">
+  <img src="assets/demo.gif" alt="Splitbrain replaying a stale read: the nemesis isolates leader n3, n2 is elected in term 2, and n3 still answers a read, which the history checker marks red as impossible" width="800">
+</p>
+<p align="center"><sub>A real run (bug: leader serves reads without checking it still leads, seed 5). The old leader is cut off, a new one is elected, and the old one keeps answering. The red bar is a read no correct database could have returned.</sub></p>
+
 Splitbrain runs a 5-node Raft key-value cluster inside a deterministic simulator and attacks it with partitions, crashes, quick reboots, clock skew, and lost or duplicated messages. Two independent detectors watch every run. When a run goes wrong, Splitbrain shrinks the fault schedule down to the few faults that matter. Then you can scrub through the failure step by step, forwards and backwards, in the browser.
 
 Inject one of seven classic Raft bugs, press **Hunt**, and watch it get found:
@@ -17,9 +22,23 @@ Inject one of seven classic Raft bugs, press **Hunt**, and watch it get found:
 | Commits old-term entries by counting (Figure 8) | **10,113** | 18 → 14 | invariant monitor |
 | Forgets its vote after a crash (3 nodes) | **21,655** | 21 → 7 | invariant monitor |
 
+
+<p align="center"><img src="assets/survey.png" alt="Bar chart of runs needed to catch each bug, on a log scale: 2 runs for the four simple bugs, 5 for stale reads, 10,113 for Figure 8, 21,655 for forgetting a vote; correct Raft has 0 failures in 100,000 runs" width="760"></p>
+
 These numbers come from `splitbrain survey --runs 100000` on a 4-core laptop-class VM. Every one of them is reproducible: same seed, same run, bit for bit. The whole survey, including 100,000 runs of correct Raft, takes about 80 seconds.
 
 **Discipline: Endurance.** Splitbrain is one system with five parts, and each part feeds the next: simulator → Raft → detectors → hunter → time-travel UI.
+
+## What it looks like
+
+| | |
+|---|---|
+| <img src="assets/lab-stale-read.png" alt="The lab paused on a stale read: panel says Not linearizable, client c2 read x from the old leader; the invariant monitor saw nothing wrong and the history checker caught it" width="100%"> | <img src="assets/lab-figure8.png" alt="The lab paused on the Figure 8 bug: State Machine Safety violated at 6245.5 ms, n3 and n1 applied different commands at log index 103" width="100%"> |
+| **Stale read (seed 5).** Every log agrees, so the invariant monitor sees nothing. Only the client history shows the lie. | **Figure 8 (seed 10,113).** Two nodes apply different commands at index 103. The log strips show exactly where they split. |
+| <img src="assets/hunt-figure8.png" alt="The hunt panel after finding Figure 8: found it after 10,113 runs in 6.8 seconds on 4 cores, schedule shrunk from 18 faults to 14" width="100%"> | <img src="assets/lab-correct.png" alt="Correct Raft under the same kind of attack: partitions, crashes, quick reboots, clock skew, message loss and duplicates, with no violation" width="100%"> |
+| **The hunt.** 10,113 runs in 6.8 s on 4 cores, then the schedule shrinks from 18 faults to 14. | **The control.** Correct Raft under the same attack: elections, retries, and no violation. |
+
+Reading the lab: gold node = leader, violet = candidate, grey = follower, dark = crashed. In the log strips, colour is the term, the white bar is the commit index and a red underline means two logs disagree. In the client history, each bar runs from request to answer: teal is `get`, blue is `put`, purple is `append`, and red is an answer that no valid ordering explains.
 
 ---
 
@@ -79,6 +98,76 @@ Exit codes: `0` = no violation, `1` = violation found, `2` = bad arguments. Bad 
 
 ## How it works
 
+<p align="center"><img src="assets/architecture.png" alt="Pipeline: nemesis, simulator, Raft times N, then two detectors (invariant monitor and linearizability checker) feeding a verdict; the hunter, web lab and WebAssembly build sit on top" width="800"></p>
+
+### One run
+
+A run is a pure function of `(seed, bug, fault schedule)`. Nothing in it reads a real clock or a real socket.
+
+```mermaid
+flowchart LR
+    seed(["seed"]) --> nemesis["Nemesis<br/><code>schedule.rs</code><br/>timed fault list"]
+    nemesis --> sim
+    bugflags["Bug flags<br/><code>bugs.rs</code>"] -.-> raft
+    subgraph sim ["Simulator · sim.rs"]
+        direction TB
+        queue["virtual clock<br/>one event queue, ordered by (time, seq)"]
+        net["network<br/>delay · drop · duplicate · partition"]
+        raft["Raft node × N<br/><code>raft.rs</code><br/>pure state machines"]
+        clients["clients<br/>retries and timeouts"]
+        queue --> net --> raft --> queue
+        clients --> queue
+    end
+    sim -- "every step" --> inv["Invariant monitor<br/><code>invariants.rs</code><br/>god's-eye view"]
+    sim -- "what clients saw" --> hist["Client history<br/><code>history.rs</code>"]
+    hist --> lin["Linearizability checker<br/><code>checker.rs</code><br/>client's-eye view"]
+    sim -- "steps + message flights" --> trace["Flight recorder<br/><code>trace.rs</code>"]
+    inv --> verdict{"verdict"}
+    lin --> verdict
+    trace --> lab["Web lab<br/>time travel"]
+```
+
+### One hunt
+
+```mermaid
+flowchart LR
+    seeds["Seeds 0, 1, 2, …<br/>claimed by N worker threads"] --> run["Run the seed"]
+    run --> ok{"violation?"}
+    ok -- no --> seeds
+    ok -- "yes: keep the smallest failing seed" --> shrink["Shrink<br/>drop one fault, re-run,<br/>keep it if it fails the same way"]
+    shrink -- "a deletion still fails" --> shrink
+    shrink -- "no deletion fails" --> minimal["Minimal fault schedule"]
+    minimal --> record["Re-record the full trace"] --> lab["Web lab: scrub, crash a node<br/>at any moment, replay"]
+    minimal --> control["Same faults on correct Raft<br/>must pass"]
+```
+
+### Why one bug needs the second detector
+
+The stale-read bug never breaks a Raft invariant. Every log is consistent and every node agrees. The only evidence is what a client was told:
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant W as Clients c0, c1, c2
+    participant R as Client c2 (reading)
+    participant Old as n3 (old leader, term 1)
+    participant New as n2 (new leader, term 2)
+    participant Rest as n0, n1, n4
+    Note over Old: nemesis isolates n3
+    Rest->>New: votes in term 2
+    W->>New: append(x, …) several times
+    New->>Rest: replicate
+    Rest-->>New: ack (majority)
+    New-->>W: ok
+    R->>Old: get(x)
+    Note over Old: BUG: answers without checking<br/>that it still leads
+    Old-->>R: x as it was before those appends
+    Note over R: real time says the appends finished first,<br/>so no ordering explains this read
+```
+
+<details>
+<summary>The same pipeline as plain text</summary>
+
 ```text
  seed ──► nemesis (schedule.rs) ──► fault list ─────────────┐
                                                             ▼
@@ -102,6 +191,8 @@ Exit codes: `0` = no violation, `1` = violation found, `2` = bad arguments. Bad 
                                  ▼
                          hunter (hunt.rs): parallel seed search → delta-debugging shrink → re-record
 ```
+
+</details>
 
 | Component | File | What it does |
 |---|---|---|
@@ -160,4 +251,4 @@ cargo test --release --workspace   # ~20 s
 
 ## How AI tools were used
 
-Built with Claude (Anthropic's AI assistant) during the contest window, from Fri 18 Dec 18:00 UTC to Mon 21 Dec 18:00 UTC. I chose the lane, the project and the scope, and directed the design: deterministic simulation, two independent detectors, shrinking, and time travel in the browser. Claude wrote the code to that design. I ran the hunts and reviewd the results. The commit history shows the build.
+Built with Claude (Anthropic's AI assistant) during the contest window, from Fri 18 Dec 18:00 UTC to Mon 21 Dec 18:00 UTC. I chose the lane, the project and the scope, and directed the design: deterministic simulation, two independent detectors, shrinking, and time travel in the browser. Claude wrote the code to that design. I ran the hunts and reviewed the results. The commit history shows the build.
