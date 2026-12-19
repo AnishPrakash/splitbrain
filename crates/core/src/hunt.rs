@@ -76,7 +76,7 @@ pub fn hunt(template: &SimConfig, max_runs: u64, threads: usize, record: bool, p
                     best.fetch_min(seed, Ordering::Relaxed);
                 }
                 let d = done.fetch_add(1, Ordering::Relaxed) + 1;
-                if d % 64 == 0 {
+                if d.is_multiple_of(64) {
                     progress(d);
                 }
             });

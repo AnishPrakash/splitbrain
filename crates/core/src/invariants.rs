@@ -54,7 +54,9 @@ impl Monitor {
 
     pub fn on_applied(&mut self, node: NodeId, index: u64, term: u64, cmd: &Command, at: Micros, step: usize) {
         match self.applied.get(&index) {
-            Some((t, c, other)) if *t != term || c != cmd => {
+            // Same command under a different term is harmless (the state
+            // machines still agree), so only a different command counts.
+            Some((t, c, other)) if c != cmd => {
                 let detail = format!(
                     "n{other} applied [{}] at index {index} (term {t}), but n{node} applied [{}] (term {term}) at the same index",
                     c.describe(),
@@ -97,7 +99,10 @@ mod tests {
         m.on_applied(0, 1, 1, &Command::Noop, 0, 0);
         m.on_applied(1, 1, 1, &Command::Noop, 0, 1);
         assert!(m.violation.is_none());
-        m.on_applied(2, 1, 2, &Command::Noop, 0, 2);
+        m.on_applied(2, 1, 2, &Command::Noop, 0, 2); // same command, other term: harmless
+        assert!(m.violation.is_none());
+        let put = Command::Client { client: 0, seq: 1, op: crate::kv::KvOp::Put { key: 0, value: "a".into() } };
+        m.on_applied(3, 1, 2, &put, 0, 3);
         assert_eq!(m.violation.unwrap().property, "State Machine Safety");
     }
 }

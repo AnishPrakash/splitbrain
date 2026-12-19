@@ -1,11 +1,11 @@
 [workspace]
 members = ["crates/core", "crates/cli", "crates/wasm"]
 resolver = "2"
+default-members = ["crates/cli"]
 
 [workspace.package]
 edition = "2021"
 version = "0.1.0"
-license = "MIT"
 
 [profile.release]
 debug = false

@@ -2,7 +2,6 @@
 name = "splitbrain-wasm"
 edition.workspace = true
 version.workspace = true
-license.workspace = true
 description = "WebAssembly build of the Splitbrain core, so the web lab can run with no server (GitHub Pages)"
 
 [lib]

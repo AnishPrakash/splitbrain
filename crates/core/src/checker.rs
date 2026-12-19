@@ -5,6 +5,7 @@
 //!      its client sent it and the moment the client got the answer, and
 //!   2. replaying them in that order on a plain single-copy key-value store
 //!      gives exactly the answers the clients saw?
+//!
 //! If yes, the history is linearizable: the replicated store behaved like
 //! one correct machine. If no, some client saw something impossible.
 //!
