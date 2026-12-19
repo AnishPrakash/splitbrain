@@ -31,6 +31,7 @@ const OP_DEADLINE: Micros = 1_500 * MS;
 const CHECKER_BUDGET: u64 = 3_000_000;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct NetConfig {
     pub min_delay_us: Micros,
     pub max_delay_us: Micros,
@@ -46,7 +47,10 @@ impl Default for NetConfig {
     }
 }
 
+/// Everything that determines a run. `#[serde(default)]` lets API callers
+/// send only the fields they care about (e.g. `{"seed": 7, "bug": "stale-read"}`).
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct SimConfig {
     pub seed: u64,
     pub bug: Bug,
@@ -687,7 +691,7 @@ impl Sim {
                     m.fate = "in-flight";
                 }
             }
-            Trace { config: self.cfg.clone(), steps: rec.steps, msgs, history: self.history.clone(), verdict: verdict.clone(), end: self.now }
+            Trace { config: SimConfig { faults: Some(self.faults.clone()), ..self.cfg.clone() }, steps: rec.steps, msgs, history: self.history.clone(), verdict: verdict.clone(), end: self.now }
         });
         RunResult { verdict, faults: self.faults, trace }
     }

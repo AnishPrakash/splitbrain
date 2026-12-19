@@ -67,6 +67,7 @@ impl FaultKind {
 
 /// How hard to attack. `faults_per_sec` is the average rate of faults.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct NemesisConfig {
     pub faults_per_sec: f64,
 }
