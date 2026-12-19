@@ -6,6 +6,7 @@
   <img src="assets/demo.gif" alt="Splitbrain replaying a stale read: the nemesis isolates leader n3, n2 is elected in term 2, and n3 still answers a read, which the history checker marks red as impossible" width="800">
 </p>
 <p align="center"><sub>A real run (bug: leader serves reads without checking it still leads, seed 5). The old leader is cut off, a new one is elected, and the old one keeps answering. The red bar is a read no correct database could have returned.</sub></p>
+<p align="center"><b><a href="https://youtu.be/bKOqz9IZ8tI">▶ Watch the demo video</a></b> · <b><a href="https://anishprakash.github.io/splitbrain/">Try it live in your browser</a></b></p>
 
 Splitbrain runs a 5-node Raft key-value cluster inside a deterministic simulator and attacks it with partitions, crashes, quick reboots, clock skew, and lost or duplicated messages. Two independent detectors watch every run. When a run goes wrong, Splitbrain shrinks the fault schedule down to the few faults that matter. Then you can scrub through the failure step by step, forwards and backwards, in the browser.
 
