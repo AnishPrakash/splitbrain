@@ -27,6 +27,7 @@ use std::time::Instant;
 pub struct HuntReport {
     pub found: bool,
     pub seed: Option<u64>,
+    /// Seeds tested: up to and including the failing one, or all of them.
     pub runs: u64,
     pub search_ms: u64,
     pub shrink_runs: u64,
@@ -100,6 +101,9 @@ pub fn hunt(template: &SimConfig, max_runs: u64, threads: usize, record: bool, p
         };
     }
 
+    // Report how many seeds it took to reach the failure, not how many runs
+    // the threads happened to start: that number is reproducible.
+    let runs = found - start + 1;
     let cfg = SimConfig { seed: found, faults: None, ..template.clone() };
     let original = cfg.schedule();
     let t1 = Instant::now();

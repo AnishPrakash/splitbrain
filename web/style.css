@@ -28,6 +28,7 @@ label { color: var(--muted); display: inline-flex; gap: 6px; align-items: center
 .brand { display: flex; align-items: center; gap: 12px; }
 .logo { font-size: 30px; color: var(--accent); }
 .tag { margin: 2px 0 0; color: var(--muted); }
+.mode { color: var(--muted); font-size: 11.5px; margin-left: auto; text-align: right; }
 .verdict { padding: 8px 14px; border-radius: 8px; background: var(--panel); border: 1px solid var(--line); max-width: 62%; line-height: 1.4; }
 .verdict.ok { border-color: #1f6b3f; background: #0f2a1c; }
 .verdict.bad { border-color: #8a2a36; background: #2a1016; }
@@ -89,5 +90,6 @@ label { color: var(--muted); display: inline-flex; gap: 6px; align-items: center
 @media (max-width: 1150px) {
   .grid { grid-template-columns: 1fr; }
   .timeline { grid-column: 1; }
-  .verdict { max-width: 100%; }
+  .mode { color: var(--muted); font-size: 11.5px; margin-left: auto; text-align: right; }
+.verdict { max-width: 100%; }
 }

@@ -59,6 +59,47 @@ function setupCanvas(canvas, cssHeight) {
   return { ctx, w, h: cssHeight };
 }
 
+// ---------------------------------------------------------------- backend
+//
+// Two ways to run the simulator, same answers either way:
+//  * server: `splitbrain serve` runs it natively on every core.
+//  * wasm:   on a static host (GitHub Pages) there is no API, so we load the
+//            same Rust core compiled to WebAssembly and hunt with one Web
+//            Worker per CPU core.
+
+const backend = { mode: null, wasm: null, workers: [] };
+
+async function initBackend() {
+  try {
+    const r = await fetch('api/bugs');
+    if (r.ok && (r.headers.get('content-type') || '').includes('json')) {
+      backend.mode = 'server';
+      $('mode').textContent = 'Simulating natively on the server';
+      return r.json();
+    }
+  } catch (_) { /* no server: fall through to WebAssembly */ }
+  backend.mode = 'wasm';
+  const { instance } = await WebAssembly.instantiate(await (await fetch('splitbrain.wasm')).arrayBuffer(), {});
+  backend.wasm = instance.exports;
+  const cores = Math.max(1, Math.min(8, navigator.hardwareConcurrency || 2));
+  backend.workers = Array.from({ length: cores }, () => new Worker('worker.js'));
+  $('mode').textContent = `Simulating in your browser: Rust → WebAssembly, ${cores} workers`;
+  return wasmCall(0, {});
+}
+
+/** Call the WebAssembly core: JSON in, JSON out, through linear memory. */
+function wasmCall(op, obj) {
+  const x = backend.wasm;
+  const bytes = new TextEncoder().encode(JSON.stringify(obj));
+  const p = x.sb_alloc(bytes.length);
+  new Uint8Array(x.memory.buffer, p, bytes.length).set(bytes);
+  const n = x.sb_call(op, p, bytes.length);
+  x.sb_free(p, bytes.length);
+  const out = JSON.parse(new TextDecoder().decode(new Uint8Array(x.memory.buffer, x.sb_result_ptr(), n)));
+  if (out && out.error) throw new Error(out.error);
+  return out;
+}
+
 async function api(path, body) {
   const res = await fetch(path, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   if (!res.ok) {
@@ -67,6 +108,64 @@ async function api(path, body) {
     throw new Error(msg);
   }
   return res;
+}
+
+async function backendRun(cfg) {
+  if (backend.mode === 'server') return (await api('api/run', cfg)).json();
+  await new Promise((r) => setTimeout(r, 0)); // let the page paint first
+  return wasmCall(1, cfg);
+}
+
+/** Hunt for the smallest failing seed. `onProgress(runs)` is called as it goes. */
+async function backendHunt(config, maxRuns, onProgress) {
+  if (backend.mode === 'server') {
+    const res = await api('api/hunt', { config, max_runs: maxRuns });
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    let buf = '', report = null;
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let nl;
+      while ((nl = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, nl); buf = buf.slice(nl + 1);
+        if (!line.trim()) continue;
+        const msg = JSON.parse(line);
+        if (msg.type === 'progress') onProgress(msg.runs);
+        else if (msg.type === 'result') report = msg.report;
+      }
+    }
+    return report;
+  }
+  // WebAssembly: hand out batches of seeds, in order, to idle workers. A
+  // batch that starts above the best failing seed so far is never sent, and
+  // every batch below it finishes, so the result is the smallest failing
+  // seed: exactly what the native hunter reports.
+  const BATCH = 100, start = config.seed ?? 1, end = start + maxRuns, t0 = performance.now();
+  let next = start, best = Infinity, done = 0;
+  await new Promise((resolve, reject) => {
+    let busy = 0;
+    const feed = (w) => {
+      if (next >= end || next >= best) { if (busy === 0) resolve(); return; }
+      const from = next, count = Math.min(BATCH, end - next);
+      next += count; busy++;
+      w.onmessage = (e) => {
+        busy--;
+        if (e.data.error) { reject(new Error(e.data.error)); return; }
+        if (e.data.found != null) best = Math.min(best, e.data.found);
+        done += e.data.found != null ? e.data.found - from + 1 : count;
+        onProgress(done);
+        feed(w);
+      };
+      w.postMessage({ config, from, count });
+    };
+    backend.workers.forEach(feed);
+  });
+  const search_ms = Math.round(performance.now() - t0);
+  if (best === Infinity) return { found: false, runs: done, search_ms, minimized_faults: [], original_faults: [] };
+  await new Promise((r) => setTimeout(r, 0));
+  return wasmCall(3, { config, seed: best, runs: best - start + 1, search_ms });
 }
 
 function showError(e) {
@@ -78,7 +177,7 @@ function showError(e) {
 // ---------------------------------------------------------------- bugs
 
 async function loadBugs() {
-  S.bugs = await (await api('/api/bugs')).json();
+  S.bugs = await initBackend();
   const list = $('bugList');
   list.innerHTML = '';
   for (const b of S.bugs) {
@@ -526,7 +625,7 @@ document.addEventListener('keydown', (e) => {
 
 async function runConfig(cfg, keepTime = false) {
   try {
-    const trace = await (await api('/api/run', cfg)).json();
+    const trace = await backendRun(cfg);
     loadTrace(trace, keepTime);
     S.violationNodes = trace.verdict.invariant ? trace.verdict.invariant.nodes : null;
     return trace;
@@ -568,25 +667,10 @@ async function hunt() {
   const started = performance.now();
   status.innerHTML = '<span class="big">Searching…</span>';
   try {
-    const res = await api('/api/hunt', { config: { seed: 1, bug: S.bug, nodes: +$('nodes').value }, max_runs: maxRuns });
-    const reader = res.body.getReader();
-    const dec = new TextDecoder();
-    let buf = '', report = null;
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buf += dec.decode(value, { stream: true });
-      let nl;
-      while ((nl = buf.indexOf('\n')) >= 0) {
-        const line = buf.slice(0, nl); buf = buf.slice(nl + 1);
-        if (!line.trim()) continue;
-        const msg = JSON.parse(line);
-        if (msg.type === 'progress') {
-          const secs = (performance.now() - started) / 1000;
-          status.innerHTML = `<span class="big">${fmtInt(msg.runs)}</span> runs · ${fmtInt(Math.round(msg.runs / Math.max(secs, 0.001)))}/s`;
-        } else if (msg.type === 'result') report = msg.report;
-      }
-    }
+    const report = await backendHunt({ seed: 1, bug: S.bug, nodes: +$('nodes').value }, maxRuns, (runs) => {
+      const secs = (performance.now() - started) / 1000;
+      status.innerHTML = `<span class="big">${fmtInt(runs)}</span> runs · ${fmtInt(Math.round(runs / Math.max(secs, 0.001)))}/s`;
+    });
     if (report) showHunt(report);
   } catch (e) {
     showError(e);

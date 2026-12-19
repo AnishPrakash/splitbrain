@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Splitbrain · a Raft lab that hunts its own bugs</title>
-<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header class="top">
@@ -15,7 +15,8 @@
       <p class="tag">A Raft lab that hunts its own bugs</p>
     </div>
   </div>
-  <div class="verdict" id="verdict" role="status" aria-live="polite">Pick a bug and press Hunt.</div>
+  <div class="mode" id="mode"></div>
+  <div class="verdict" id="verdict" role="status" aria-live="polite">Loading…</div>
 </header>
 
 <main class="grid">
@@ -103,6 +104,6 @@
 </main>
 
 <div id="popover" class="popover" hidden></div>
-<script src="/app.js"></script>
+<script src="app.js"></script>
 </body>
 </html>
