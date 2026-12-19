@@ -160,4 +160,4 @@ cargo test --release --workspace   # ~20 s
 
 ## How AI tools were used
 
-Built with Claude (Anthropic's AI assistant) during the contest window, from Fri 18 Dec 18:00 UTC to Mon 21 Dec 18:00 UTC. I chose the lane, the project and the scope, and directed the design: deterministic simulation, two independent detectors, shrinking, and time travel in the browser. Claude wrote the code to that design. I ran the hunts, reviewed the results, and studied the code module by module until I could explain every part. [`STUDY.md`](STUDY.md) is the reading path I used. The commit history shows the build.
+Built with Claude (Anthropic's AI assistant) during the contest window, from Fri 18 Dec 18:00 UTC to Mon 21 Dec 18:00 UTC. I chose the lane, the project and the scope, and directed the design: deterministic simulation, two independent detectors, shrinking, and time travel in the browser. Claude wrote the code to that design. I ran the hunts, reviewed the results, and studied the code module by module until I could explain every part. The commit history shows the build.
