@@ -740,7 +740,8 @@ function openPopover(i, x, y) {
        ['Slow clock (25%)', { type: 'clock-skew', node: i, percent: 25 }], ['Fast clock (300%)', { type: 'clock-skew', node: i, percent: 300 }],
        ['Normal clock', { type: 'clock-skew', node: i, percent: 100 }]]
     : [['Restart', { type: 'restart', node: i }]];
-  pop.innerHTML = `<div class="h">n${i} at ${fmtMs(at)}</div>`;
+  pop.innerHTML = `<div class="h"><span>n${i} at ${fmtMs(at)}</span><button class="x" aria-label="Close">×</button></div>`;
+  pop.querySelector('.x').onclick = closePopover;
   for (const [label, kind] of opts) {
     const b = document.createElement('button');
     b.textContent = label;
@@ -750,12 +751,14 @@ function openPopover(i, x, y) {
   pop.hidden = false;
   pop.style.left = Math.min(window.innerWidth - 190, x + 8) + 'px';
   pop.style.top = Math.min(window.innerHeight - 220, y) + 'px';
-  pop.querySelector('button').focus();
+  pop.querySelector('button:not(.x)').focus();
 }
 function closePopover() { $('popover').hidden = true; }
 document.addEventListener('pointerdown', (e) => {
   if (!$('popover').hidden && !e.target.closest('.popover') && !e.target.closest('.node')) closePopover();
 });
+// The menu is position:fixed at the click point, so once the page scrolls it no longer sits by its node.
+window.addEventListener('scroll', () => { if (!$('popover').hidden) closePopover(); }, { passive: true });
 
 async function injectFault(fault) {
   const cfg = Object.assign({}, S.trace.config);
