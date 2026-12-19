@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Splitbrain · a Raft lab that hunts its own bugs</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <span class="logo" aria-hidden="true">◐</span>
+    <div>
+      <h1>Splitbrain</h1>
+      <p class="tag">A Raft lab that hunts its own bugs</p>
+    </div>
+  </div>
+  <div class="verdict" id="verdict" role="status" aria-live="polite">Pick a bug and press Hunt.</div>
+</header>
+
+<main class="grid">
+  <!-- Left: what to test -->
+  <aside class="panel controls">
+    <h2>1 · Choose a bug</h2>
+    <div id="bugList" class="bug-list" role="radiogroup" aria-label="Bug to inject"></div>
+
+    <h2>2 · Hunt or replay</h2>
+    <div class="row">
+      <label>Cluster
+        <select id="nodes"><option>3</option><option selected>5</option><option>7</option></select>
+      </label>
+      <label>Max runs
+        <select id="maxRuns"><option value="20000">20k</option><option value="100000" selected>100k</option><option value="500000">500k</option></select>
+      </label>
+    </div>
+    <button id="huntBtn" class="primary">Hunt for a failing run</button>
+    <div id="huntStatus" class="hunt-status" aria-live="polite"></div>
+    <div class="row seed-row">
+      <label>Seed <input id="seed" type="number" min="0" value="1"></label>
+      <button id="runBtn">Replay seed</button>
+    </div>
+    <div id="story" class="story"></div>
+  </aside>
+
+  <!-- Middle: the cluster -->
+  <section class="panel stage">
+    <div class="stage-head">
+      <h2>Cluster</h2>
+      <div class="legend">
+        <span><i class="dot leader"></i>leader</span>
+        <span><i class="dot candidate"></i>candidate</span>
+        <span><i class="dot follower"></i>follower</span>
+        <span><i class="dot down"></i>crashed</span>
+        <span><i class="msg vote"></i>vote</span>
+        <span><i class="msg append"></i>append</span>
+        <span><i class="msg heartbeat"></i>heartbeat</span>
+        <span><i class="msg client"></i>client</span>
+      </div>
+    </div>
+    <svg id="cluster" viewBox="0 0 640 450" aria-label="Cluster view: nodes, messages and partitions"></svg>
+    <div class="hint">Click a node to crash, restart, isolate or slow it down <em>at this moment</em>. The run is replayed with your fault; everything before it stays identical.</div>
+    <h2 class="sub">Logs <span class="muted">(colour = term; the bar marks the commit index; ▲ marks where logs disagree)</span></h2>
+    <canvas id="logs" height="150" aria-label="Replicated logs per node"></canvas>
+  </section>
+
+  <!-- Right: what happened -->
+  <aside class="panel side">
+    <h2>Event</h2>
+    <div id="eventNow" class="event-now">No run loaded.</div>
+    <div id="eventList" class="event-list" tabindex="0" aria-label="Event log"></div>
+    <h2>Network</h2>
+    <div class="row">
+      <button id="healBtn">Heal network now</button>
+      <button id="controlBtn" title="Run this exact fault schedule against correct Raft">Same faults, correct Raft</button>
+    </div>
+    <div id="editNote" class="edit-note"></div>
+  </aside>
+
+  <!-- Bottom: timeline + history -->
+  <section class="panel timeline">
+    <div class="transport">
+      <button id="backBtn" title="Previous event (←)">⟨</button>
+      <button id="playBtn" class="primary" title="Play / pause (space)">▶</button>
+      <button id="fwdBtn" title="Next event (→)">⟩</button>
+      <label>Speed
+        <select id="speed">
+          <option value="0.01">1/100×</option>
+          <option value="0.03" selected>1/30×</option>
+          <option value="0.1">1/10×</option>
+          <option value="0.3">1/3×</option>
+          <option value="1">real time</option>
+          <option value="5">5×</option>
+        </select>
+      </label>
+      <span id="clock" class="clock">0.0 ms</span>
+      <button id="jumpBtn" class="danger" disabled>Jump to the violation</button>
+    </div>
+    <canvas id="scrub" height="46" aria-label="Timeline: drag to travel in time"></canvas>
+    <h2 class="sub">Client history <span class="muted">(each bar: sent → answered. Red: the answer no correct ordering can explain)</span></h2>
+    <svg id="history" aria-label="Client operation history"></svg>
+    <div id="tooltip" class="tooltip" hidden></div>
+  </section>
+</main>
+
+<div id="popover" class="popover" hidden></div>
+<script src="/app.js"></script>
+</body>
+</html>
