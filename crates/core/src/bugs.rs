@@ -26,7 +26,8 @@ pub enum Bug {
     /// the new ones matches (`prevLogIndex`/`prevLogTerm`).
     NoPrevLogCheck,
     /// The leader counts replicas of entries from *earlier* terms to decide
-    /// they are committed: the famous Figure 8 of the Raft paper.
+    /// they are committed, and skips the no-op a new leader normally appends
+    /// (which would otherwise mask the mistake): Figure 8 of the Raft paper.
     CommitOldTerms,
     /// The leader answers reads from its own state without going through the
     /// log, even if it has been deposed and doesn't know yet.
@@ -86,9 +87,19 @@ impl Bug {
             Bug::ForgetVote => "votedFor is not written to stable storage. After a crash and restart, a node can vote again in a term where it already voted.",
             Bug::NoLogFreshnessCheck => "Voters don't compare logs, so a node missing committed entries can become leader and overwrite them.",
             Bug::NoPrevLogCheck => "Followers append new entries without checking that the entry just before them matches the leader's, so logs silently diverge.",
-            Bug::CommitOldTerms => "A new leader marks an entry from an earlier term committed once a majority has it. That entry can still be overwritten (Raft paper, Figure 8).",
+            Bug::CommitOldTerms => "A new leader marks an entry from an earlier term committed once a majority has it, and skips the usual no-op. A later leader can still overwrite that \"committed\" entry (Raft paper, Figure 8).",
             Bug::StaleRead => "A leader cut off from the majority keeps answering reads from its own copy, while a new leader accepts writes it never sees.",
             Bug::EarlyAck => "The leader says \"ok\" to a write before a majority has stored it. If the leader then crashes, an acknowledged write disappears.",
+        }
+    }
+
+    /// Cluster size the hunter uses by default for this bug. A forgotten vote
+    /// only matters when two candidates split the electorate exactly, which
+    /// happens far more often in a 3-node cluster than a 5-node one.
+    pub fn suggested_nodes(&self) -> usize {
+        match self {
+            Bug::ForgetVote => 3,
+            _ => 5,
         }
     }
 

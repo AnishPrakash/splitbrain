@@ -327,11 +327,13 @@ impl Sim {
                 if self.nodes[node].is_none() || gen != self.heartbeat_gen[node] {
                     return;
                 }
-                if self.nodes[node].as_ref().map(|n| n.role) != Some(Role::Leader) {
-                    return;
-                }
+                let text = match self.nodes[node].as_ref().map(|n| n.role) {
+                    Some(Role::Leader) => format!("n{node} sends heartbeats"),
+                    Some(Role::Candidate) => format!("n{node} re-asks for votes"),
+                    _ => return,
+                };
                 self.node_input(node, Input::HeartbeatTimeout);
-                ("heartbeat", Some(Addr::Node(node)), format!("n{node} sends heartbeats"), None)
+                ("heartbeat", Some(Addr::Node(node)), text, None)
             }
             Event::ClientWake { client, gen } => {
                 if gen != self.clients[client].gen {

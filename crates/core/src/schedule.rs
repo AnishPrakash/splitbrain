@@ -88,17 +88,30 @@ pub fn generate(seed: u64, nodes: usize, heal_at: Micros, cfg: NemesisConfig) ->
     while t < heal_at {
         let roll = rng.range(0, 99);
         let kind = match roll {
-            0..=21 => FaultKind::Partition { groups: random_split(&mut rng, nodes) },
-            22..=37 => FaultKind::IsolateLeader,
-            38..=55 => FaultKind::Heal,
-            56..=65 => FaultKind::CrashLeader,
-            66..=73 => FaultKind::Crash { node: rng.range(0, nodes as u64 - 1) as usize },
-            74..=91 => {
+            0..=17 => FaultKind::Partition { groups: random_split(&mut rng, nodes) },
+            18..=29 => FaultKind::IsolateLeader,
+            30..=45 => FaultKind::Heal,
+            46..=53 => FaultKind::CrashLeader,
+            54..=59 => FaultKind::Crash { node: rng.range(0, nodes as u64 - 1) as usize },
+            60..=73 => {
                 if rng.chance(0.5) {
                     FaultKind::RestartAll
                 } else {
                     FaultKind::Restart { node: rng.range(0, nodes as u64 - 1) as usize }
                 }
+            }
+            74..=91 => {
+                // A "bounce": a process that dies and comes straight back, the
+                // way a crash-looping service or a quick reboot does. Short
+                // outages are where forgotten votes and lost writes live.
+                let node = rng.range(0, nodes as u64 - 1) as usize;
+                let back = t + rng.range(5 * MS, 120 * MS);
+                let crash = if rng.chance(0.5) { FaultKind::CrashLeader } else { FaultKind::Crash { node } };
+                let restart = if matches!(crash, FaultKind::CrashLeader) { FaultKind::RestartAll } else { FaultKind::Restart { node } };
+                faults.push(Fault { at: t, kind: crash });
+                faults.push(Fault { at: back, kind: restart });
+                t += rng.range(mean_gap / 4, mean_gap * 7 / 4);
+                continue;
             }
             _ => FaultKind::ClockSkew {
                 node: rng.range(0, nodes as u64 - 1) as usize,
@@ -108,6 +121,7 @@ pub fn generate(seed: u64, nodes: usize, heal_at: Micros, cfg: NemesisConfig) ->
         faults.push(Fault { at: t, kind });
         t += rng.range(mean_gap / 4, mean_gap * 7 / 4);
     }
+    faults.sort_by_key(|f| f.at); // a bounce's restart can land after the next fault
     faults.push(Fault { at: heal_at, kind: FaultKind::Heal });
     faults.push(Fault { at: heal_at, kind: FaultKind::RestartAll });
     faults

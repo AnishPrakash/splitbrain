@@ -140,6 +140,8 @@ pub struct Node {
     pub last_applied: u64,
     pub kv: KvStore,
     votes: BTreeSet<NodeId>,
+    /// Peers that have answered our RequestVote this term (yes or no).
+    responded: BTreeSet<NodeId>,
     next_index: Vec<u64>,
     match_index: Vec<u64>,
     /// Log index -> (term, client, seq) for requests this leader must answer
@@ -171,6 +173,7 @@ impl Node {
             last_applied: 0,
             kv: KvStore::default(),
             votes: BTreeSet::new(),
+            responded: BTreeSet::new(),
             next_index: vec![1; n],
             match_index: vec![0; n],
             pending: BTreeMap::new(),
@@ -206,12 +209,19 @@ impl Node {
         let mut out = Vec::new();
         match input {
             Input::ElectionTimeout => self.on_election_timeout(&mut out),
-            Input::HeartbeatTimeout => {
-                if self.role == Role::Leader {
+            Input::HeartbeatTimeout => match self.role {
+                Role::Leader => {
                     self.broadcast_append(&mut out);
                     out.push(Output::ResetHeartbeatTimer);
                 }
-            }
+                Role::Candidate => {
+                    // Messages get lost: re-ask peers that haven't answered,
+                    // like any RPC layer with retries would.
+                    self.request_votes(&mut out);
+                    out.push(Output::ResetHeartbeatTimer);
+                }
+                Role::Follower => {}
+            },
             Input::Msg { from, msg } => self.on_message(from, msg, &mut out),
         }
         out
@@ -245,13 +255,19 @@ impl Node {
         self.p.voted_for = Some(self.id);
         self.leader_hint = None;
         self.votes = BTreeSet::from([self.id]);
+        self.responded.clear();
         out.push(Output::ResetElectionTimer);
         if self.votes.len() >= self.majority() {
             self.become_leader(out); // single-node cluster
             return;
         }
+        self.request_votes(out);
+        out.push(Output::ResetHeartbeatTimer); // drives vote retries
+    }
+
+    fn request_votes(&self, out: &mut Vec<Output>) {
         let (last_log_index, last_log_term) = (self.last_index(), self.last_term());
-        for peer in self.peers().collect::<Vec<_>>() {
+        for peer in self.peers().filter(|p| !self.responded.contains(p)).collect::<Vec<_>>() {
             out.push(Output::Send {
                 to: Addr::Node(peer),
                 msg: Message::RequestVote { term: self.p.term, last_log_index, last_log_term },
@@ -266,9 +282,15 @@ impl Node {
         out.push(Output::BecameLeader { term: self.p.term });
         // §8: append a no-op from our own term. Once it commits, every entry
         // before it is committed too, so we can safely serve the log.
-        self.p.log.push(Entry { term: self.p.term, cmd: Command::Noop });
+        // BUG (CommitOldTerms): implementations that commit old entries by
+        // counting usually skip this no-op too; with it in place the
+        // counting mistake is almost always masked.
+        if self.bug != Bug::CommitOldTerms {
+            self.p.log.push(Entry { term: self.p.term, cmd: Command::Noop });
+        }
         let last = self.last_index();
-        self.next_index = vec![last; self.n]; // peers start one before the no-op
+        // Start each peer at our last entry; the consistency check walks it back.
+        self.next_index = vec![last.max(1); self.n];
         self.match_index = vec![0; self.n];
         self.match_index[self.id] = last;
         self.broadcast_append(out);
@@ -321,6 +343,9 @@ impl Node {
         if term > self.p.term {
             self.adopt_term(term);
             return;
+        }
+        if self.role == Role::Candidate && term == self.p.term {
+            self.responded.insert(voter);
         }
         if self.role == Role::Candidate && term == self.p.term && granted {
             self.votes.insert(voter);
